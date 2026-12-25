@@ -1,8 +1,14 @@
 # Dados del Waaagh
 
-App Android sencilla para tirar dados en partidas de mesa: elige cuántos dados de 6 caras tiras (1 a 30), pulsa «¡Tirar!» y la app muestra cada resultado, la suma y cuántos seises y unos han salido.
+App Android para tirar dados en partidas de mesa, con animación 3D: los dados vuelan, giran y rebotan sobre una bandeja tribal de madera y fieltro verde hasta asentarse con el resultado a la vista.
 
-Es una app de prueba creada para comprobar el flujo completo: código en GitHub y compilación automática del APK con GitHub Actions.
+- Tipos de dado: **D4, D6, D8, D10 y D12**, cada uno con su forma 3D (tetraedro, cubo, octaedro, trapezoedro y dodecaedro).
+- La cara del **1 es una calavera tribal** con pintura de guerra roja; el valor máximo va en dorado.
+- Cantidad de 1 a 30 dados, botón «¡Tirar!» o toque en la bandeja.
+- Resumen de cada tirada: suma, máximos en dorado y calaveras en rojo, lista de resultados e historial de las últimas 5 tiradas.
+- Sonido de dados sintetizado, con botón de silencio.
+
+La interfaz vive en un HTML autocontenido (`app/src/main/assets/dados.html`, sin recursos externos ni librerías) mostrado en un WebView a pantalla completa. El APK se compila automáticamente con GitHub Actions en cada subida a `main`.
 
 ## Descargar el APK
 
