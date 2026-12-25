@@ -38,15 +38,12 @@
   }
   .bandeja {
     width: 100%; max-width: 560px;
-    background: #24401a;
-    border: 15px solid #5a3d1a;
-    border-image: linear-gradient(135deg, #8a6130, #4a3010 35%, #7d5a28 65%, #3c270c) 1;
-    border-radius: 6px;
-    box-shadow: inset 0 0 46px rgba(0,0,0,.6), 0 10px 28px rgba(0,0,0,.65);
+    border-radius: 14px;
+    box-shadow: 0 14px 34px rgba(0,0,0,.65);
     cursor: pointer;
     overflow: hidden;
   }
-  canvas { display: block; width: 100%; height: 47vh; min-height: 300px; }
+  canvas { display: block; width: 100%; height: 52vh; min-height: 330px; }
   .resumen { min-height: 58px; text-align: center; margin: 10px 0 2px; width: 100%; max-width: 560px; }
   .resumen .titulo { font-size: 20px; font-weight: bold; color: #f0d488; }
   .resumen .detalle { font-size: 15px; margin-top: 3px; color: #d8e2b0; }
@@ -260,11 +257,23 @@ function buildDie(tipo){
       raw.push([0,s*ip,t*phi]); raw.push([s*ip,t*phi,0]); raw.push([s*phi,0,t*ip]);
     }));
     verts=raw.map(v=>V.norm(v));
+    /* Normales de cara del dodecaedro: permutaciones cíclicas de (0, ±φ, ±1).
+       (Antes eran (0, ±1, ±φ), que no son las normales: cada «cara»
+       seleccionaba solo 3 vértices y el D12 salía deformado.) */
     const dirs=[];
     [-1,1].forEach(s=>[-1,1].forEach(t=>{
-      dirs.push(V.norm([0,s,t*phi])); dirs.push(V.norm([s,t*phi,0])); dirs.push(V.norm([s*phi,0,t]));
+      dirs.push(V.norm([0,s*phi,t])); dirs.push(V.norm([t,0,s*phi])); dirs.push(V.norm([s*phi,t,0]));
     }));
-    valores=[12,2,8,4,10,6,9,3,7,1,11,5];
+    /* valores por parejas opuestas: cada cara y su opuesta suman 13 */
+    valores=new Array(12).fill(0);
+    const parejas=[[12,1],[11,2],[10,3],[9,4],[8,5],[7,6]];
+    let pi=0;
+    for(let i=0;i<12;i++){
+      if(valores[i])continue;
+      let op=-1;
+      for(let j=0;j<12;j++) if(V.dot(dirs[i],dirs[j])<-0.99) op=j;
+      valores[i]=parejas[pi][0]; valores[op]=parejas[pi][1]; pi++;
+    }
     carasIdx=dirs.map(d=>{
       const sel=verts.map((v,i)=>[V.dot(v,d),i]).filter(p=>p[0]>0.72).map(p=>p[1]);
       const c=[0,0,0]; sel.forEach(i=>{const v=verts[i];c[0]+=v[0];c[1]+=v[1];c[2]+=v[2];});
@@ -284,13 +293,29 @@ function buildDie(tipo){
 const DADOS={}; [4,6,8,10,12].forEach(t=>{DADOS[t]=buildDie(t);});
 const NOMBRES_MAX={4:'Cuatros',6:'Seises',8:'Ochos',10:'Dieces',12:'Doces'};
 
-/* cámara ligeramente elevada; la cara del resultado mira al jugador */
-const TILT=0.46;
-const N_OBJETIVO=[0,Math.sin(TILT),Math.cos(TILT)];
-const U_OBJETIVO=[0,Math.cos(TILT),-Math.sin(TILT)];
-const R_OBJETIVO=[1,0,0];
-function qObjetivo(cara){
-  const bt=[R_OBJETIVO,U_OBJETIVO,N_OBJETIVO];
+/* ===== cámara en perspectiva: sentados frente a la mesa =====
+   Mundo: X derecha, Y arriba, Z hacia el jugador (z<0 fondo, z>0 cerca).
+   La bandeja es el plano y=0; la cámara está elevada y retrasada,
+   así el borde delantero se ve grande y cercano y el fondo lejano. */
+const CAM_POS=[0,2.02,2.62];
+const CAM_OBJ=[0,-0.04,-0.06];
+const CAM_F=V.norm(V.sub(CAM_OBJ,CAM_POS));       /* hacia donde mira */
+const CAM_R=[1,0,0];                               /* derecha de pantalla */
+const CAM_U=V.cross(CAM_R,CAM_F);                  /* arriba de pantalla */
+let FOCAL=600, CENTRO_Y=200;
+function proyectarMundo(p){
+  const d=V.sub(p,CAM_POS);
+  const prof=Math.max(0.4,V.dot(d,CAM_F));
+  return [W/2+FOCAL*V.dot(d,CAM_R)/prof,
+          CENTRO_Y-FOCAL*V.dot(d,CAM_U)/prof,
+          prof];
+}
+/* cara del resultado: arriba en D6/D12 (apoyados en la mesa, se leen
+   por la perspectiva), inclinada hacia la cámara en D4/D8/D10 */
+function qObjetivo(cara,tipo){
+  const N=(tipo===6||tipo===12)?[0,1,0]:V.norm([0,0.80,0.60]);
+  const U=[0,N[2],-N[1]];
+  const bt=[CAM_R,U,N];
   const bf=[cara.right,cara.up,cara.normal];
   const col=j=>[0,1,2].map(i=>bt[0][i]*bf[0][j]+bt[1][i]*bf[1][j]+bt[2][i]*bf[2][j]);
   return qFromBasis(col(0),col(1),col(2));
@@ -391,64 +416,159 @@ function ajustarLienzo(){
   DPR=Math.min(2,window.devicePixelRatio||1);
   const r=lienzo.getBoundingClientRect();
   W=r.width; H=r.height;
+  FOCAL=Math.min(W*1.10,H*1.45); CENTRO_Y=H*0.47;
   lienzo.width=Math.round(W*DPR); lienzo.height=Math.round(H*DPR);
   texturaBandeja=crearTexturaBandeja();
 }
 window.addEventListener('resize',()=>{ajustarLienzo(); if(!tirando)dibujarReposo();});
 
-/* fieltro con ruido, veta, luz de hoguera y viñeta, pre-renderizado */
+/* bandeja en perspectiva, pre-renderizada: fondo, madera con borde
+   delantero grueso, fieltro con fibras y círculo tribal deformado */
+function quadMundo(g,pts,relleno){
+  const sp=pts.map(q=>proyectarMundo(q));
+  g.beginPath();
+  sp.forEach((q,i)=>{ if(i===0)g.moveTo(q[0],q[1]); else g.lineTo(q[0],q[1]); });
+  g.closePath();
+  if(relleno){g.fillStyle=relleno; g.fill();}
+  return sp;
+}
 function crearTexturaBandeja(){
   const c=document.createElement('canvas');
   c.width=Math.max(2,Math.round(W*DPR)); c.height=Math.max(2,Math.round(H*DPR));
   const g=c.getContext('2d'); g.scale(DPR,DPR);
-  const base=g.createRadialGradient(W*0.5,H*0.34,10,W*0.5,H*0.55,Math.max(W,H)*0.85);
-  base.addColorStop(0,'#4a7a30'); base.addColorStop(0.45,'#35601f');
-  base.addColorStop(0.8,'#234414'); base.addColorStop(1,'#16290c');
-  g.fillStyle=base; g.fillRect(0,0,W,H);
+  /* fondo: pared oscura con resplandor de hoguera y horizonte */
+  const fondo=g.createLinearGradient(0,0,0,H);
+  fondo.addColorStop(0,'#141f0b'); fondo.addColorStop(0.42,'#1d2c10');
+  fondo.addColorStop(0.62,'#241a0c'); fondo.addColorStop(1,'#120c05');
+  g.fillStyle=fondo; g.fillRect(0,0,W,H);
+  const resplandor=g.createRadialGradient(W*0.5,H*0.16,8,W*0.5,H*0.16,W*0.85);
+  resplandor.addColorStop(0,'rgba(255,190,100,0.30)');
+  resplandor.addColorStop(0.55,'rgba(255,150,60,0.08)');
+  resplandor.addColorStop(1,'rgba(255,140,50,0)');
+  g.fillStyle=resplandor; g.fillRect(0,0,W,H);
+
+  const HX=1.18, HZ=0.92;            /* semiancho/semifondo exterior */
+  const IX=1.02, IZ=0.78;            /* fieltro interior */
+  const GROSOR=0.17;                 /* altura del borde de madera */
   const rnd=rngSemilla(1234567);
-  /* fibras del fieltro */
-  for(let i=0;i<2600;i++){
-    const x=rnd()*W, y=rnd()*H, l=2+rnd()*5, a=rnd()*Math.PI;
+
+  /* sombra de la bandeja sobre la mesa */
+  g.save(); g.translate(0,H*0.028);
+  quadMundo(g,[[-HX-0.05,-GROSOR,-HZ],[HX+0.05,-GROSOR,-HZ],[HX+0.05,-GROSOR,HZ],[-HX-0.05,-GROSOR,HZ]],
+    'rgba(0,0,0,0.55)');
+  g.restore();
+
+  /* caras laterales de madera (delantera gruesa y cercana) */
+  const maderaFrente=g.createLinearGradient(0,H*0.62,0,H);
+  maderaFrente.addColorStop(0,'#7d5526'); maderaFrente.addColorStop(0.35,'#5a3c16');
+  maderaFrente.addColorStop(1,'#2e1d08');
+  quadMundo(g,[[-HX,0,HZ],[HX,0,HZ],[HX,-GROSOR,HZ],[-HX,-GROSOR,HZ]],maderaFrente);
+  const maderaLado=g.createLinearGradient(0,H*0.4,0,H*0.85);
+  maderaLado.addColorStop(0,'#64451c'); maderaLado.addColorStop(1,'#241606');
+  quadMundo(g,[[-HX,0,-HZ],[-HX,0,HZ],[-HX,-GROSOR,HZ],[-HX,-GROSOR,-HZ]],maderaLado);
+  quadMundo(g,[[HX,0,HZ],[HX,0,-HZ],[HX,-GROSOR,-HZ],[HX,-GROSOR,HZ]],maderaLado);
+  /* veta en el frente */
+  g.save();
+  quadMundo(g,[[-HX,0,HZ],[HX,0,HZ],[HX,-GROSOR,HZ],[-HX,-GROSOR,HZ]]);
+  g.clip();
+  for(let i=0;i<90;i++){
+    const y=-rnd()*GROSOR;
+    g.strokeStyle=rnd()>0.5?'rgba(255,220,160,'+(0.04+rnd()*0.08)+')'
+                            :'rgba(20,10,2,'+(0.08+rnd()*0.14)+')';
+    g.lineWidth=1+rnd()*1.6;
+    const a=proyectarMundo([-HX,y,HZ]), b=proyectarMundo([HX,y-(rnd()-0.5)*0.02,HZ]);
+    g.beginPath(); g.moveTo(a[0],a[1]);
+    g.quadraticCurveTo(W/2,(a[1]+b[1])/2+(rnd()-0.5)*7,b[0],b[1]); g.stroke();
+  }
+  g.restore();
+
+  /* marco superior de madera (plano en perspectiva) */
+  const marco=g.createLinearGradient(0,H*0.30,0,H*0.85);
+  marco.addColorStop(0,'#6b4a1e'); marco.addColorStop(0.6,'#7d5526'); marco.addColorStop(1,'#8a6130');
+  quadMundo(g,[[-HX,0,-HZ],[HX,0,-HZ],[HX,0,HZ],[-HX,0,HZ]],marco);
+  /* veta del marco */
+  g.save();
+  quadMundo(g,[[-HX,0,-HZ],[HX,0,-HZ],[HX,0,HZ],[-HX,0,HZ]]); g.clip();
+  for(let i=0;i<130;i++){
+    const z=-HZ+rnd()*2*HZ, x=-HX+rnd()*0.5;
+    g.strokeStyle=rnd()>0.5?'rgba(255,224,170,'+(0.03+rnd()*0.07)+')'
+                            :'rgba(24,13,3,'+(0.06+rnd()*0.12)+')';
+    g.lineWidth=1;
+    const a=proyectarMundo([x,0,z]), b=proyectarMundo([x+0.5+rnd()*0.9,0,z+(rnd()-0.5)*0.03]);
+    g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke();
+  }
+  g.restore();
+
+  /* fieltro interior, hundido, en perspectiva */
+  const fieltro=g.createLinearGradient(0,H*0.32,0,H*0.82);
+  fieltro.addColorStop(0,'#2c521b'); fieltro.addColorStop(0.45,'#386622');
+  fieltro.addColorStop(0.8,'#41742a'); fieltro.addColorStop(1,'#2f5a1e');
+  const fieltroPts=quadMundo(g,[[-IX,-0.035,-IZ],[IX,-0.035,-IZ],[IX,-0.035,IZ],[-IX,-0.035,IZ]],fieltro);
+  g.save();
+  g.beginPath();
+  fieltroPts.forEach((q,i)=>{ if(i===0)g.moveTo(q[0],q[1]); else g.lineTo(q[0],q[1]); });
+  g.closePath(); g.clip();
+  /* fibras y manchas sobre el plano (se acortan con la distancia) */
+  for(let i=0;i<2400;i++){
+    const x=(rnd()*2-1)*IX, z=(rnd()*2-1)*IZ;
+    const a=proyectarMundo([x,-0.035,z]);
+    const esc=FOCAL/a[2];
+    const ang=rnd()*Math.PI, l=(0.004+rnd()*0.010)*esc;
     g.strokeStyle=rnd()>0.5?'rgba(190,225,140,'+(0.03+rnd()*0.07)+')'
                             :'rgba(8,20,4,'+(0.05+rnd()*0.10)+')';
     g.lineWidth=1;
-    g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l); g.stroke();
+    g.beginPath(); g.moveTo(a[0],a[1]);
+    g.lineTo(a[0]+Math.cos(ang)*l,a[1]+Math.sin(ang)*l*0.45); g.stroke();
   }
-  /* manchas de uso */
-  for(let i=0;i<26;i++){
-    const x=rnd()*W,y=rnd()*H,r=14+rnd()*52;
-    const m=g.createRadialGradient(x,y,1,x,y,r);
-    const claro=rnd()>0.5;
-    m.addColorStop(0,claro?'rgba(200,230,150,0.07)':'rgba(0,0,0,0.10)');
+  for(let i=0;i<22;i++){
+    const x=(rnd()*2-1)*IX*0.9, z=(rnd()*2-1)*IZ*0.9;
+    const a=proyectarMundo([x,-0.035,z]);
+    const r=(0.05+rnd()*0.16)*FOCAL/a[2];
+    const m=g.createRadialGradient(a[0],a[1],1,a[0],a[1],r);
+    m.addColorStop(0,rnd()>0.5?'rgba(200,230,150,0.07)':'rgba(0,0,0,0.10)');
     m.addColorStop(1,'rgba(0,0,0,0)');
-    g.fillStyle=m; g.beginPath(); g.arc(x,y,r,0,2*Math.PI); g.fill();
+    g.fillStyle=m;
+    g.save(); g.translate(a[0],a[1]); g.scale(1,0.42);
+    g.beginPath(); g.arc(0,0,r,0,2*Math.PI); g.fill(); g.restore();
   }
-  /* círculo tribal pintado en el centro */
-  g.save(); g.translate(W/2,H/2);
-  g.strokeStyle='rgba(232,201,106,0.20)'; g.lineWidth=3;
-  g.beginPath(); g.ellipse(0,0,Math.min(W,H)*0.34,Math.min(W,H)*0.26,0,0,2*Math.PI); g.stroke();
-  g.strokeStyle='rgba(184,48,15,0.22)'; g.lineWidth=2;
-  g.beginPath(); g.ellipse(0,0,Math.min(W,H)*0.30,Math.min(W,H)*0.225,0,0,2*Math.PI); g.stroke();
+  /* círculo tribal pintado: círculo en el plano -> elipse en perspectiva */
+  function circuloPlano(radio,color,grosor){
+    g.strokeStyle=color; g.lineWidth=grosor; g.beginPath();
+    for(let i=0;i<=72;i++){
+      const a=i/72*2*Math.PI;
+      const q=proyectarMundo([Math.cos(a)*radio,-0.034,Math.sin(a)*radio*0.78]);
+      if(i===0)g.moveTo(q[0],q[1]); else g.lineTo(q[0],q[1]);
+    }
+    g.stroke();
+  }
+  circuloPlano(0.62,'rgba(232,201,106,0.22)',3);
+  circuloPlano(0.55,'rgba(184,48,15,0.24)',2);
   for(let i=0;i<24;i++){
     const a=i/24*2*Math.PI;
-    const rx=Math.min(W,H)*0.34, ry=Math.min(W,H)*0.26;
-    g.fillStyle='rgba(232,201,106,0.28)';
-    g.beginPath();
-    g.arc(Math.cos(a)*rx,Math.sin(a)*ry,i%2?2:3.2,0,2*Math.PI); g.fill();
+    const q=proyectarMundo([Math.cos(a)*0.62,-0.034,Math.sin(a)*0.62*0.78]);
+    g.fillStyle='rgba(232,201,106,0.30)';
+    g.beginPath(); g.arc(q[0],q[1],(i%2?2:3.2)*FOCAL/q[2]/220,0,2*Math.PI); g.fill();
   }
-  g.restore();
-  /* luz cálida de hoguera desde arriba */
-  const luz=g.createRadialGradient(W*0.5,-H*0.25,10,W*0.5,-H*0.25,H*1.25);
-  luz.addColorStop(0,'rgba(255,196,110,0.34)');
-  luz.addColorStop(0.5,'rgba(255,160,70,0.10)');
-  luz.addColorStop(1,'rgba(255,140,50,0)');
+  /* luz cálida y sombra del marco interior sobre el fieltro */
+  const luz=g.createRadialGradient(W*0.5,H*0.30,10,W*0.5,H*0.45,W*0.95);
+  luz.addColorStop(0,'rgba(255,205,125,0.20)');
+  luz.addColorStop(0.6,'rgba(255,170,80,0.05)');
+  luz.addColorStop(1,'rgba(0,0,0,0.18)');
   g.fillStyle=luz; g.fillRect(0,0,W,H);
-  /* viñeta y sombra interior del marco */
-  const v=g.createRadialGradient(W/2,H/2,Math.min(W,H)*0.32,W/2,H/2,Math.max(W,H)*0.78);
-  v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,0.52)');
+  g.restore();
+  /* borde interior: luz arriba, sombra abajo */
+  g.beginPath();
+  fieltroPts.forEach((q,i)=>{ if(i===0)g.moveTo(q[0],q[1]); else g.lineTo(q[0],q[1]); });
+  g.closePath();
+  g.strokeStyle='rgba(0,0,0,0.55)'; g.lineWidth=3; g.stroke();
+  const trasero=[proyectarMundo([-IX,-0.035,-IZ]),proyectarMundo([IX,-0.035,-IZ])];
+  g.strokeStyle='rgba(255,226,170,0.28)'; g.lineWidth=2;
+  g.beginPath(); g.moveTo(trasero[0][0],trasero[0][1]); g.lineTo(trasero[1][0],trasero[1][1]); g.stroke();
+
+  /* viñeta */
+  const v=g.createRadialGradient(W/2,H/2,Math.min(W,H)*0.34,W/2,H/2,Math.max(W,H)*0.80);
+  v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,0.50)');
   g.fillStyle=v; g.fillRect(0,0,W,H);
-  g.strokeStyle='rgba(0,0,0,0.55)'; g.lineWidth=14; g.strokeRect(0,0,W,H);
-  g.strokeStyle='rgba(255,220,160,0.10)'; g.lineWidth=2; g.strokeRect(8,8,W-16,H-16);
   return c;
 }
 function pintarBandeja(tiempo){
@@ -531,16 +651,10 @@ function golpe(intensidad){
 }
 /* ============ render 3D con iluminación y material ============ */
 const LUZ=V.norm([-0.48,0.82,0.52]);          /* luz cálida direccional */
-const VISTA=[0,Math.sin(TILT),Math.cos(TILT)]; /* hacia la cámara */
+const VISTA=V.norm(V.sub(CAM_POS,[0,0,0])); /* hacia la cámara */
 const SEMI=V.norm(V.add(LUZ,VISTA));           /* vector medio p/ especular */
 let detalleAlto=true;                          /* se reduce con muchos dados */
 
-function proyectar(p,cx,cy,R){
-  const c=Math.cos(TILT), s=Math.sin(TILT);
-  const y2=p[1]*c-p[2]*s, z2=p[1]*s+p[2]*c;
-  const persp=1/(1-z2*0.16);                  /* perspectiva real suave */
-  return [cx+p[0]*R*persp, cy-y2*R*persp, z2];
-}
 function caminoPoligono(pts){
   ctx.beginPath();
   pts.forEach((p,i)=>{ if(i===0)ctx.moveTo(p[0],p[1]); else ctx.lineTo(p[0],p[1]); });
@@ -550,15 +664,17 @@ function hsl(h,s,l,a){
   return 'hsla('+h+','+s+'%,'+Math.max(2,Math.min(92,l))+'%,'+(a===undefined?1:a)+')';
 }
 
-function dibujarDado(dado,q,cx,cy,R){
+function dibujarDado(dado,q,centro,Rw){
+  const cScr=proyectarMundo(centro);
+  const R=FOCAL*Rw/cScr[2];   /* tamaño en pantalla según la distancia */
   const caras=dado.caras.map(cara=>{
     const n=qRotate(q,cara.normal);
-    const centro=qRotate(q,cara.centro);
-    const pts=cara.pts.map(p=>proyectar(qRotate(q,p),cx,cy,R));
-    return {cara,n,centro,pts,z:centro[1]*Math.sin(TILT)+centro[2]*Math.cos(TILT)};
-  }).sort((a,b)=>a.z-b.z);
+    const centroCara=V.add(centro,V.mul(qRotate(q,cara.centro),Rw));
+    const pts=cara.pts.map(pt=>proyectarMundo(V.add(centro,V.mul(qRotate(q,pt),Rw))));
+    return {cara,n,centroCara,pts,prof:proyectarMundo(centroCara)[2]};
+  }).sort((a,b)=>b.prof-a.prof);   /* de lejos a cerca */
 
-  caras.forEach(({cara,n,pts})=>{
+  caras.forEach(({cara,n,centroCara,pts})=>{
     const difusa=Math.max(0,V.dot(n,LUZ));
     const luz=0.30+0.70*difusa;
     const especular=Math.pow(Math.max(0,V.dot(n,SEMI)),26);
@@ -585,12 +701,14 @@ function dibujarDado(dado,q,cx,cy,R){
     ctx.save(); caminoPoligono(pts); ctx.clip();
 
     /* transformada local de la cara para textura y contenido */
-    const centroP=proyectar(qRotate(q,cara.centro),cx,cy,R);
-    const rP=qRotate(q,cara.right), uP=qRotate(q,cara.up);
-    const cT=Math.cos(TILT), sT=Math.sin(TILT);
-    const rx=rP[0]*R, ry=-(rP[1]*cT-rP[2]*sT)*R;
-    const ux=uP[0]*R, uy=-(uP[1]*cT-uP[2]*sT)*R;
+    const centroP=proyectarMundo(centroCara);
     const fr=cara.radio;
+    /* ejes locales de la cara proyectados: la perspectiva los acorta */
+    const rP=qRotate(q,cara.right), uP=qRotate(q,cara.up);
+    const pR=proyectarMundo(V.add(centroCara,V.mul(rP,fr*Rw)));
+    const pU=proyectarMundo(V.add(centroCara,V.mul(uP,fr*Rw)));
+    const rx=(pR[0]-centroP[0])/fr, ry=(pR[1]-centroP[1])/fr;
+    const ux=(pU[0]-centroP[0])/fr, uy=(pU[1]-centroP[1])/fr;
 
     ctx.save();
     ctx.transform(rx,ry,-ux,-uy,centroP[0],centroP[1]);
@@ -644,8 +762,8 @@ function dibujarDado(dado,q,cx,cy,R){
     ctx.lineWidth=Math.max(0.6,R*0.012); ctx.stroke();
 
     /* contenido solo si la cara mira al jugador */
-    const nz=n[1]*Math.sin(TILT)+n[2]*Math.cos(TILT);
-    if(nz<0.20)return;
+    const haciaCamara=V.norm(V.sub(CAM_POS,centroCara));
+    if(V.dot(n,haciaCamara)<0.16)return;
     ctx.save();
     ctx.transform(rx,ry,-ux,-uy,centroP[0],centroP[1]);
     if(esUno){
@@ -699,47 +817,48 @@ function dibujarNumero(valor,fr,esMax){
 }
 
 function rejilla(n){
-  const aspecto=W/Math.max(1,H);
-  let cols=Math.ceil(Math.sqrt(n*aspecto));
-  cols=Math.max(1,Math.min(n,cols));
-  let filas=Math.ceil(n/cols);
-  while(cols*filas<n)filas++;
-  const celdaW=W/cols, celdaH=H/filas;
-  const R=Math.min(celdaW,celdaH)*0.445;
+  /* posiciones sobre el fieltro: x en [-0.84,0.84], z de fondo a cerca */
+  const cols=Math.max(1,Math.min(n,Math.ceil(Math.sqrt(n*1.55))));
+  const filas=Math.ceil(n/cols);
+  const dx=1.68/cols, dz=1.10/filas;
+  const Rw=Math.max(0.085,Math.min(0.30,Math.min(dx,dz*1.22)*0.40));
   const pos=[];
   for(let i=0;i<n;i++){
     const f=Math.floor(i/cols), c=i%cols;
     const enFila=Math.min(cols,n-f*cols);
-    const x0=(W-enFila*celdaW)/2;
-    pos.push([x0+celdaW*(c+0.5), celdaH*(f+0.52)]);
+    const x0=-(enFila*dx)/2;
+    pos.push([x0+dx*(c+0.5), -0.55+dz*(f+0.5)]);
   }
-  return {pos,R};
+  return {pos,R:Rw};
 }
-/* sombra suave difuminada + contacto; altura en unidades de R */
-function sombra(cx,cy,R,altura){
-  const k=1/(1+altura*0.85);
-  const rx=R*1.12*(2-k)*0.82, ry=rx*0.34;
-  const y=cy+R*0.94;
+/* sombra sobre el plano de la bandeja; altura en unidades del mundo */
+function sombra(x,z,Rw,altura){
+  const base=proyectarMundo([x+altura*0.35,-0.03,z-altura*0.18]);
+  const esc=FOCAL/base[2];
+  const k=1/(1+altura*2.6);
+  const rx=Rw*esc*(1.55-0.45*k), ry=rx*0.40;
   ctx.save();
-  ctx.translate(cx+altura*R*0.22,y);
+  ctx.translate(base[0],base[1]);
   ctx.scale(1,ry/rx);
   const g=ctx.createRadialGradient(0,0,1,0,0,rx);
-  const alfa=0.16+0.34*k;
+  const alfa=0.14+0.36*k;
   g.addColorStop(0,'rgba(0,0,0,'+alfa.toFixed(3)+')');
   g.addColorStop(0.62,'rgba(0,0,0,'+(alfa*0.55).toFixed(3)+')');
   g.addColorStop(1,'rgba(0,0,0,0)');
   ctx.fillStyle=g;
   ctx.beginPath(); ctx.arc(0,0,rx,0,2*Math.PI); ctx.fill();
   ctx.restore();
-  if(altura<0.06){ /* sombra de contacto al asentarse */
+  if(altura<0.02){ /* sombra de contacto al asentarse */
+    const c=proyectarMundo([x,-0.03,z]);
+    const rc=Rw*FOCAL/c[2]*1.02;
     ctx.save();
-    ctx.translate(cx,cy+R*0.90); ctx.scale(1,0.30);
-    const g2=ctx.createRadialGradient(0,0,1,0,0,R*0.92);
+    ctx.translate(c[0],c[1]); ctx.scale(1,0.40);
+    const g2=ctx.createRadialGradient(0,0,1,0,0,rc);
     g2.addColorStop(0,'rgba(0,0,0,0.42)');
     g2.addColorStop(0.75,'rgba(0,0,0,0.20)');
     g2.addColorStop(1,'rgba(0,0,0,0)');
     ctx.fillStyle=g2;
-    ctx.beginPath(); ctx.arc(0,0,R*0.92,0,2*Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.arc(0,0,rc,0,2*Math.PI); ctx.fill();
     ctx.restore();
   }
 }
@@ -749,7 +868,7 @@ function prepararReposo(){
   const {pos,R}=rejilla(cantidad);
   dadosReposo=pos.map(p=>{
     const cara=dado.caras[Math.floor(Math.random()*dado.caras.length)];
-    return {x:p[0],y:p[1],R,q:qObjetivo(cara)};
+    return {x:p[0],z:p[1],R,q:qObjetivo(cara,tipoActual)};
   });
 }
 function dibujarReposo(){
@@ -759,7 +878,9 @@ function dibujarReposo(){
   ctx.setTransform(DPR,0,0,DPR,0,0);
   pintarBandeja(performance.now());
   const dado=DADOS[tipoActual];
-  dadosReposo.forEach(d=>{ sombra(d.x,d.y,d.R,0); dibujarDado(dado,d.q,d.x,d.y,d.R); });
+  const ordenados=dadosReposo.slice().sort((a,b)=>a.z-b.z);
+  ordenados.forEach(d=>sombra(d.x,d.z,d.R,0));
+  ordenados.forEach(d=>dibujarDado(dado,d.q,[d.x,0.80*d.R,d.z],d.R));
 }
 /* ============ partículas de polvo y destellos ============ */
 let particulas=[];
@@ -846,10 +967,11 @@ function tirar(){
     const cara=dado.caras.find(c=>c.value===valor);
     const lado=Math.random()>0.5?1:-1;
     return {
-      valor, x:p[0], y:p[1], R,
-      sx:p[0]+lado*(W*0.34+Math.random()*W*0.22),
-      sy:p[1]-H*(0.55+Math.random()*0.35),
-      q0:qRandom(), q1:qObjetivo(cara),
+      valor, x:p[0], z:p[1], R,
+      /* entra volando desde un lateral del fondo, en el mundo 3D */
+      sx:p[0]+lado*(1.15+Math.random()*0.55),
+      sz:p[1]-0.85-Math.random()*0.4,
+      q0:qRandom(), q1:qObjetivo(cara,tipoActual),
       eje:V.norm([Math.random()-0.5,Math.random()-0.5,Math.random()-0.5]),
       ejeBalanceo:V.norm([Math.random()-0.5,0.25,Math.random()-0.5]),
       vueltas:2.2+Math.random()*2.6,
@@ -876,16 +998,20 @@ function tirar(){
       const e=1-Math.pow(1-t,2.6);
       const sobrepaso=Math.sin(Math.min(1,Math.max(0,(t-0.82)/0.18))*Math.PI)*0.012*(pz.x-pz.sx);
       const x=pz.sx+(pz.x-pz.sx)*e+sobrepaso;
-      const ySuelo=pz.sy+(pz.y-pz.sy)*e;
-      const altura=alturaRebote(t)*(0.85+0.3*(pz.R/60));
-      const y=ySuelo-altura*R;
+      const z=pz.sz+(pz.z-pz.sz)*e;
+      const altura=alturaRebote(t)*R*1.55;   /* altura sobre el plano */
+      const centro=[x,0.80*R+altura,z];
       /* impactos: sonido y polvo en cada rebote */
       REBOTES.slice(1).forEach((marca,i)=>{
         if(t>=marca&&!pz.impactos[i]){
           pz.impactos[i]=true;
           const fuerza=1-i*0.2;
           golpe(0.34*fuerza);
-          if(i<3)polvoImpacto(x,pz.y,R,fuerza);
+          if(i<3){
+            const base=proyectarMundo([x,0,z]);
+            const Rscr=FOCAL*R/base[2];
+            polvoImpacto(base[0],base[1]-Rscr*0.88,Rscr,fuerza);
+          }
         }
       });
       /* rotación: giro libre que se frena + slerp al resultado */
@@ -902,18 +1028,23 @@ function tirar(){
         }
       }
       if(t>=1&&!pz.asentadoEn)pz.asentadoEn=ahora;
-      return {pz,x,y,altura,q,t};
+      return {pz,x,z,centro,altura,q,t};
     });
 
-    estados.forEach(({pz,x,altura})=>sombra(x,pz.y,R,altura));
-    estados.forEach(({pz,x,y})=>{
+    estados.slice().sort((a,b)=>a.z-b.z)
+      .forEach(({x,z,altura})=>sombra(x,z,R,altura));
+    estados.forEach(({pz,centro})=>{
       if(pz.asentadoEn&&(pz.valor===tipoActual||pz.valor===1)){
         const p=(ahora-pz.asentadoEn)/650;
-        if(p<1){destellosActivos=true; destello(x,y,R,pz.valor===tipoActual,p);}
+        if(p<1){
+          destellosActivos=true;
+          const c=proyectarMundo(centro);
+          destello(c[0],c[1],FOCAL*R/c[2],pz.valor===tipoActual,p);
+        }
       }
     });
-    estados.slice().sort((a,b)=>a.pz.y-b.pz.y)
-      .forEach(({pz,x,y,q})=>dibujarDado(dado,q,x,y,R));
+    estados.slice().sort((a,b)=>a.z-b.z)
+      .forEach(({centro,q})=>dibujarDado(dado,q,centro,R));
     dibujarParticulas();
 
     if(todoAsentado&&!resumenMostrado){
@@ -927,8 +1058,9 @@ function tirar(){
     /* fotograma final limpio, ya asentado */
     ctx.setTransform(DPR,0,0,DPR,0,0);
     pintarBandeja(ahora);
-    piezas.forEach(pz=>sombra(pz.x,pz.y,R,0));
-    piezas.forEach(pz=>dibujarDado(dado,pz.q1,pz.x,pz.y,R));
+    const ordenadas=piezas.slice().sort((a,b)=>a.z-b.z);
+    ordenadas.forEach(pz=>sombra(pz.x,pz.z,R,0));
+    ordenadas.forEach(pz=>dibujarDado(dado,pz.q1,[pz.x,0.80*R,pz.z],R));
   }
   requestAnimationFrame(fotograma);
 }
