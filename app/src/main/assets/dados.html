@@ -229,7 +229,7 @@ function makeFace(verts, idx, value, tipo){
       x2:x0+(rnd()-0.5)*2.4, y2:y0+(rnd()-0.5)*2.4,
       claro:rnd()>0.45, a:0.10+rnd()*0.16});
   }
-  return {pts, centro:c, normal:n, up, right, value, radio, motas, vetas};
+  return {pts, indices:idx.slice(), centro:c, normal:n, up, right, value, radio, motas, vetas};
 }
 function buildDie(tipo){
   let verts=[], carasIdx=[], valores=[];
@@ -239,22 +239,13 @@ function buildDie(tipo){
     carasIdx=[[4,5,6,7],[1,0,3,2],[5,1,2,6],[0,4,7,3],[7,6,2,3],[0,1,5,4]];
     valores=[2,5,3,4,6,1];
   }else if(tipo===4){
-    verts=[[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]].map(v=>V.norm(v));
+    verts=[[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]].map(v=>V.mul(V.norm(v),1.18));
     carasIdx=[[1,2,3],[0,3,2],[0,1,3],[0,2,1]];
     valores=[1,2,3,4];
   }else if(tipo===8){
-    verts=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    verts=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].map(v=>V.mul(v,1.08));
     carasIdx=[[2,0,4],[2,4,1],[2,1,5],[2,5,0],[3,4,0],[3,1,4],[3,5,1],[3,0,5]];
     valores=[1,2,3,4,6,5,8,7];
-  }else if(tipo===10){
-    const h=1.05, a=0.28, r=0.92;
-    verts=[[0,h,0],[0,-h,0]];
-    for(let i=0;i<5;i++){const t=i/5*2*Math.PI-Math.PI/2; verts.push([r*Math.cos(t),a,r*Math.sin(t)]);}
-    for(let i=0;i<5;i++){const t=(i+0.5)/5*2*Math.PI-Math.PI/2; verts.push([r*Math.cos(t),-a,r*Math.sin(t)]);}
-    const U=i=>2+(i%5), L=i=>7+(i%5);
-    for(let i=0;i<5;i++) carasIdx.push([0,U(i),L(i),U(i+1)]);
-    for(let i=0;i<5;i++) carasIdx.push([1,L(i+1),U(i+1),L(i)]);
-    valores=[2,4,6,8,10,3,1,9,7,5];
   }else if(tipo===12){
     const phi=(1+Math.sqrt(5))/2, ip=1/phi;
     const raw=[];
@@ -294,10 +285,28 @@ function buildDie(tipo){
     });
   }
   const caras=carasIdx.map((idx,i)=>makeFace(verts,idx,valores[i],tipo));
-  return {tipo, verts, caras};
+  if(tipo===4){
+    /* En el tetraedro el «arriba» de cada cara apunta a su vértice
+       superior designado: al asentarse con la base opuesta a ese
+       vértice plana sobre el fieltro, el número queda derecho. */
+    caras.forEach(cara=>{
+      let vi=cara.indices[0];
+      cara.indices.forEach(i=>{
+        const a=verts[i], b=verts[vi];
+        if(a[1]>b[1]||(a[1]===b[1]&&(a[0]>b[0]||(a[0]===b[0]&&a[2]>b[2]))))vi=i;
+      });
+      cara.verticeSuperior=vi;
+      cara.up=V.norm(V.sub(verts[vi],cara.centro));
+      cara.right=V.cross(cara.up,cara.normal);
+    });
+  }
+  /* inradio: distancia del centro a cada cara. Es la altura a la que
+     debe quedar el centro para que la cara de apoyo toque el fieltro. */
+  const inradio=Math.min(...caras.map(c=>Math.abs(V.dot(c.centro,c.normal))));
+  return {tipo, verts, caras, inradio};
 }
-const DADOS={}; [4,6,8,10,12].forEach(t=>{DADOS[t]=buildDie(t);});
-const NOMBRES_MAX={4:'Cuatros',6:'Seises',8:'Ochos',10:'Dieces',12:'Doces'};
+const DADOS={}; [4,6,8,12].forEach(t=>{DADOS[t]=buildDie(t);});
+const NOMBRES_MAX={4:'Cuatros',6:'Seises',8:'Ochos',12:'Doces'};
 
 /* ===== cámara en perspectiva: sentados frente a la mesa =====
    Mundo: X derecha, Y arriba, Z hacia el jugador (z<0 fondo, z>0 cerca).
@@ -316,16 +325,43 @@ function proyectarMundo(p){
           CENTRO_Y-FOCAL*V.dot(d,CAM_U)/prof,
           prof];
 }
-/* cara del resultado: arriba en D6/D12 (apoyados en la mesa, se leen
-   por la perspectiva), inclinada hacia la cámara en D4/D8/D10 */
+/* Orientación asentada: TODOS los dados caen apoyados sobre una cara
+   plana contra el fieltro, como dados reales.
+   - D6, D8 y D12: la cara del resultado queda arriba, paralela a la
+     bandeja (y la opuesta, plana contra el fieltro). En el D8 eso
+     significa apoyado sobre una cara triangular, no sobre un vértice.
+   - D4: base triangular plana sobre la bandeja y vértice superior;
+     la cara frontal (inclinada hacia la cámara) muestra el resultado.
+   El centro se coloca a la altura del inradio (ver alturaBase). */
+function marcoDesdePar(a,b){
+  const f1=V.norm(a);
+  const f2=V.norm(V.sub(b,V.mul(f1,V.dot(b,f1))));
+  const f3=V.cross(f1,f2);
+  return [f1,f2,f3];
+}
+function qDesdePares(srcA,srcB,dstA,dstB){
+  const fs=marcoDesdePar(srcA,srcB), ft=marcoDesdePar(dstA,dstB);
+  const col=j=>[0,1,2].map(i=>ft[0][i]*fs[0][j]+ft[1][i]*fs[1][j]+ft[2][i]*fs[2][j]);
+  return qFromBasis(col(0),col(1),col(2));
+}
 function qObjetivo(cara,tipo){
-  const N=(tipo===6||tipo===12)?[0,1,0]:V.norm([0,0.80,0.60]);
-  const U=[0,N[2],-N[1]];
+  if(tipo===4){
+    /* normal de la cara frontal asentada: forma 109,47° con la base */
+    const frente=[0,1/3,Math.sqrt(8)/3];
+    /* la base es la cara opuesta al vértice superior de la cara del
+       resultado: queda plana sobre el fieltro, el vértice arriba y
+       el número de la cara frontal derecho */
+    const base=DADOS[4].caras.find(c=>!c.indices.includes(cara.verticeSuperior));
+    return qDesdePares(base.normal,cara.normal,[0,-1,0],frente);
+  }
+  const N=[0,1,0], U=[0,0,-1];
   const bt=[CAM_R,U,N];
   const bf=[cara.right,cara.up,cara.normal];
   const col=j=>[0,1,2].map(i=>bt[0][i]*bf[0][j]+bt[1][i]*bf[1][j]+bt[2][i]*bf[2][j]);
   return qFromBasis(col(0),col(1),col(2));
 }
+/* altura del centro asentado: la cara de apoyo toca el plano y=0 */
+function alturaBase(dado,R){ return dado.inradio*R; }
 
 /* ============ calavera tribal detallada ============ */
 function dibujarCalavera(ctx,s){
@@ -588,8 +624,9 @@ function pintarBandeja(tiempo){
   ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
 }
 
+if(!DADOS[tipoActual])tipoActual=6;
 const tiposEl=document.getElementById('tipos');
-[4,6,8,10,12].forEach(t=>{
+[4,6,8,12].forEach(t=>{
   const b=document.createElement('button');
   b.textContent='D'+t; b.dataset.tipo=t;
   if(t===tipoActual)b.classList.add('activo');
@@ -886,7 +923,7 @@ function dibujarReposo(){
   const dado=DADOS[tipoActual];
   const ordenados=dadosReposo.slice().sort((a,b)=>a.z-b.z);
   ordenados.forEach(d=>sombra(d.x,d.z,d.R,0));
-  ordenados.forEach(d=>dibujarDado(dado,d.q,[d.x,0.80*d.R,d.z],d.R));
+  ordenados.forEach(d=>dibujarDado(dado,d.q,[d.x,alturaBase(dado,d.R),d.z],d.R));
 }
 /* ============ partículas de polvo y destellos ============ */
 let particulas=[];
@@ -1006,7 +1043,6 @@ function tirar(){
       const x=pz.sx+(pz.x-pz.sx)*e+sobrepaso;
       const z=pz.sz+(pz.z-pz.sz)*e;
       const altura=alturaRebote(t)*R*1.55;   /* altura sobre el plano */
-      const centro=[x,0.80*R+altura,z];
       /* impactos: sonido y polvo en cada rebote */
       REBOTES.slice(1).forEach((marca,i)=>{
         if(t>=marca&&!pz.impactos[i]){
@@ -1034,7 +1070,14 @@ function tirar(){
         }
       }
       if(t>=1&&!pz.asentadoEn)pz.asentadoEn=ahora;
-      return {pz,x,z,centro,altura,q,t};
+      /* el centro nunca baja de lo que exige el vértice más bajo:
+         al asentarse la cara de apoyo queda exactamente sobre el
+         fieltro y el balanceo final no la hunde ni la despega */
+      let minY=1e9;
+      dado.verts.forEach(v=>{minY=Math.min(minY,qRotate(q,v)[1]);});
+      const centroY=Math.max(alturaBase(dado,R)+altura,-minY*R);
+      const centro=[x,centroY,z];
+      return {pz,x,z,centro,altura:centroY-alturaBase(dado,R),q,t};
     });
 
     estados.slice().sort((a,b)=>a.z-b.z)
@@ -1066,7 +1109,7 @@ function tirar(){
     pintarBandeja(ahora);
     const ordenadas=piezas.slice().sort((a,b)=>a.z-b.z);
     ordenadas.forEach(pz=>sombra(pz.x,pz.z,R,0));
-    ordenadas.forEach(pz=>dibujarDado(dado,pz.q1,[pz.x,0.80*R,pz.z],R));
+    ordenadas.forEach(pz=>dibujarDado(dado,pz.q1,[pz.x,alturaBase(dado,R),pz.z],R));
   }
   requestAnimationFrame(fotograma);
 }
