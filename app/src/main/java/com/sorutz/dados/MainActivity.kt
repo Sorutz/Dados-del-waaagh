@@ -9,7 +9,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 /**
- * Dados del Waaagh: tirador de dados 3D (D4, D6, D8, D10 y D12) para
+ * Dados del Waaagh: tirador de dados 3D (D4, D6, D8 y D12) para
  * partidas de mesa, con la calavera tribal en la cara del 1.
  *
  * La interfaz y la animación 3D viven en un HTML autocontenido
