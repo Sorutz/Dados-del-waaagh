@@ -2,7 +2,7 @@
 
 App Android para tirar dados en partidas de mesa, con animación 3D: los dados vuelan, giran y rebotan sobre una bandeja tribal de madera y fieltro verde hasta asentarse con el resultado a la vista.
 
-- Tipos de dado: **D4, D6, D8, D10 y D12**, cada uno con su forma 3D (tetraedro, cubo, octaedro, trapezoedro y dodecaedro).
+- Tipos de dado: **D4, D6, D8 y D12**, cada uno con su forma 3D (tetraedro, cubo, octaedro y dodecaedro).
 - La cara del **1 es una calavera tribal** con pintura de guerra roja; el valor máximo va en dorado.
 - Cantidad de 1 a 30 dados, botón «¡Tirar!» o toque en la bandeja.
 - Resumen de cada tirada: suma, máximos en dorado y calaveras en rojo, lista de resultados e historial de las últimas 5 tiradas.
