@@ -195,9 +195,15 @@ function makeFace(verts, idx, value, tipo){
   }
   if(V.dot(n,c)<0){ pts=pts.slice().reverse(); n=V.mul(n,-1); }
   n=V.norm(n);
-  let top=pts[0]; pts.forEach(p=>{if(p[1]>top[1])top=p;});
-  let up=V.sub(top,c); up=V.sub(up,V.mul(n,V.dot(up,n)));
-  if(V.len(up)<1e-4){ up=V.sub([0,1,0],V.mul(n,n[1])); }
+  /* «Arriba» de la cara: proyección del eje Y del mundo sobre el plano
+     de la cara. Antes se tomaba el vértice más alto, que en el cubo es
+     una esquina: el marco local salía girado 45° y los patrones de
+     puntos quedaban torcidos (el 3 en vertical en vez de en diagonal).
+     En caras horizontales (normal ±Y, p. ej. el 6 y la calavera del D6
+     en reposo) el «arriba» es hacia el fondo de la bandeja (-Z), que es
+     como se lee el patrón al asentarse frente al jugador. */
+  let up=V.sub([0,1,0],V.mul(n,n[1]));
+  if(V.len(up)<1e-4){ up=V.sub([0,0,-1],V.mul(n,-n[2])); }
   if(V.len(up)<1e-4){ up=V.sub([1,0,0],V.mul(n,n[0])); }
   up=V.norm(up);
   const right=V.cross(up,n);
