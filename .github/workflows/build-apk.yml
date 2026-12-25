@@ -1,4 +1,4 @@
-name: Compilar APK
+ name: Compilar APK
 
 on:
   push:
@@ -18,13 +18,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Instalar el SDK de Android
-        uses: android-actions/setup-android@v3
-
       - name: Aceptar licencias e instalar plataforma 34
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Instalar Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
